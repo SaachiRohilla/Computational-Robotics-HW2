@@ -1,0 +1,25 @@
+<mujoco model="CS460_560 planar tabletop arm">
+  <compiler angle="radian"/>
+  <option gravity="0 0 0"/>
+  <default>
+    <joint limited="true" type="hinge" axis="0 0 1"/>
+    <geom margin="0.002" contype="1" conaffinity="1"/>
+  </default>
+  <worldbody>
+    <light pos="0 0 3" dir="0 0 -1"/>
+    <geom name="table" type="box" pos="0.1 0 -0.03" size="1.05 0.95 0.03"
+          contype="0" conaffinity="0" rgba=".8 .83 .85 1"/>
+    <geom name="box" type="box" pos="0.68 0 0.10" size="0.10 0.15 0.10" rgba=".83 .30 .23 1"/>
+    <geom name="base" type="cylinder" pos="0 0 .04" size=".065 .04"
+          contype="0" conaffinity="0" rgba=".27 .31 .37 1"/>
+    <body name="upper" pos="0 0 .10">
+      <joint name="shoulder" range="-2.7 2.7"/>
+      <geom name="upper_link" type="box" pos=".25 0 0" size=".25 .035 .035" rgba=".21 .42 .69 1"/>
+      <body name="lower" pos=".5 0 0">
+        <joint name="elbow" range="-2.7 2.7"/>
+        <geom name="lower_link" type="box" pos=".2 0 0" size=".2 .035 .035" rgba=".13 .64 .51 1"/>
+        <site name="tip" pos=".4 0 0" size=".014" rgba=".08 .12 .16 1"/>
+      </body>
+    </body>
+  </worldbody>
+</mujoco>
