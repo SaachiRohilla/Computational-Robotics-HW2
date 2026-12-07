@@ -1,4 +1,5 @@
-from arm_scene import ArmScene, START, GOAL
+from arm_scene import ArmScene, START, GOAL, EDGE_RESOLUTION
+from matplotlib.patches import Rectangle
 import numpy as np
 import matplotlib.pyplot as plt
 
@@ -219,6 +220,72 @@ def plot_paths(path, shortened, scene):
     plt.savefig("q1_shortcut_comparison.png", dpi=300)
     plt.show()
 
+def plot_rejected_edge(scene):
+    start = np.array(START)
+    goal = np.array(GOAL)
+
+    print("\nRejected Edge Experiment")
+    print("Start free:", scene.config_free(start))
+    print("Goal free:", scene.config_free(goal))
+    print("Direct edge valid:", scene.edge_free(start, goal))
+
+    n = int(np.ceil(distance(start, goal) / EDGE_RESOLUTION))
+
+    collision = None
+
+    for q in np.linspace(start, goal, n + 1):
+        if not scene.config_free(q):
+            collision = q
+            break
+
+    if collision is None:
+        print("No intermediate collision found.")
+        return
+
+    print("Colliding configuration:", collision)
+
+    points = scene.arm_points(collision)
+
+    plt.figure(figsize=(8, 8))
+
+    ax = plt.gca()
+
+    # Plot obstacles
+    for box_id in scene.boxes:
+        center = scene.data.geom_xpos[box_id]
+        size = scene.model.geom_size[box_id]
+
+        box = Rectangle(
+            (center[0] - size[0], center[1] - size[1]),
+            2 * size[0],
+            2 * size[1],
+            color="red",
+            alpha=0.4
+        )
+
+        ax.add_patch(box)
+
+    # Plot robot arm
+    plt.plot(
+        points[:, 0],
+        points[:, 1],
+        "bo-",
+        linewidth=4,
+        markersize=8,
+        label="Robot Arm"
+    )
+
+    plt.xlabel("X (meters)")
+    plt.ylabel("Y (meters)")
+    plt.title("Intermediate Collision Along Direct Edge")
+
+    plt.legend()
+    plt.grid()
+    plt.axis("equal")
+
+    plt.savefig("q1_rejected_edge.png", dpi=300)
+    plt.show()
+
 
 def main():
 
@@ -267,13 +334,14 @@ def main():
     else:
         print("No path found for shortcut experiment.")
 
-    # Rejected edge experiment
     scene = ArmScene("A")
 
     print("\nRejected Edge Experiment")
     print("Start free:", scene.edge_free(START, START))
     print("Goal free:", scene.edge_free(GOAL, GOAL))
     print("Direct edge valid:", scene.edge_free(START, GOAL))
+    scene = ArmScene("A")
+    plot_rejected_edge(scene)
 
 
 if __name__ == "__main__":
