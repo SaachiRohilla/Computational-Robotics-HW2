@@ -1,11 +1,19 @@
+
 from arm_scene import ArmScene, START, GOAL, EDGE_RESOLUTION
-from matplotlib.patches import Rectangle
+
 import numpy as np
 import matplotlib.pyplot as plt
-
+from matplotlib.patches import Polygon
 
 STEP_SIZE = 0.20
 MAX_SAMPLES = 500
+
+
+def sample(scene, randomGenerator):
+    x = randomGenerator.uniform(scene.bounds[0][0], scene.bounds[0][1])
+    y = randomGenerator.uniform(scene.bounds[1][0], scene.bounds[1][1])
+
+    return np.array([x, y])
 
 
 def distance(point1, point2):
@@ -37,10 +45,10 @@ def extend(tree, q_target, scene):
     nearest_idx = closest_node(tree, q_target)
     q_near = tree["nodes"][nearest_idx]
 
+    q_new = steer(q_near, q_target)
+
     if np.array_equal(q_near, q_target):
         return "reached", nearest_idx
-
-    q_new = steer(q_near, q_target)
 
     if not scene.edge_free(q_near, q_new):
         return "trapped", None
@@ -58,10 +66,10 @@ def extend(tree, q_target, scene):
 
 def connect(tree, q_target, scene):
     while True:
-        status, idx = extend(tree, q_target, scene)
+        status, new_idx = extend(tree, q_target, scene)
 
         if status != "advanced":
-            return status, idx
+            return status, new_idx
 
 
 def recover_path(tree, idx):
@@ -76,16 +84,7 @@ def recover_path(tree, idx):
     return path
 
 
-def path_length(path):
-    length = 0
-
-    for i in range(len(path) - 1):
-        length += distance(path[i], path[i + 1])
-
-    return length
-
-
-def rrt_connect(scene, randomGenerator):
+def rrt_connect(scene, rng):
     startTree = {
         "nodes": [np.array(START)],
         "parents": [-1]
@@ -100,23 +99,11 @@ def rrt_connect(scene, randomGenerator):
     other_tree = goalTree
 
     for i in range(MAX_SAMPLES):
+        q_rand = sample(scene, rng)
 
-        x = randomGenerator.uniform(
-            scene.bounds[0][0], scene.bounds[0][1]
-        )
-
-        y = randomGenerator.uniform(
-            scene.bounds[1][0], scene.bounds[1][1]
-        )
-
-        q_rand = np.array([x, y])
-
-        status, new_idx = extend(
-            active_tree, q_rand, scene
-        )
+        status, new_idx = extend(active_tree, q_rand, scene)
 
         if status != "trapped":
-
             q_new = active_tree["nodes"][new_idx]
 
             connect_status, connect_idx = connect(
@@ -124,7 +111,6 @@ def rrt_connect(scene, randomGenerator):
             )
 
             if connect_status == "reached":
-
                 path1 = recover_path(active_tree, new_idx)
                 path2 = recover_path(other_tree, connect_idx)
 
@@ -140,17 +126,24 @@ def rrt_connect(scene, randomGenerator):
     return None, MAX_SAMPLES
 
 
+def path_length(path):
+    length = 0
+
+    for i in range(len(path) - 1):
+        length += distance(path[i], path[i + 1])
+
+    return length
+
+
 def shortcut_path(path, scene):
     shortened = path.copy()
 
     i = 0
 
     while i < len(shortened) - 2:
-
         j = len(shortened) - 1
 
         while j > i + 1:
-
             if scene.edge_free(shortened[i], shortened[j]):
                 shortened = shortened[:i + 1] + shortened[j:]
                 break
@@ -172,8 +165,10 @@ def validate_path(path, scene):
     if not np.array_equal(path[-1], GOAL):
         return False
 
-    for i in range(len(path) - 1):
+    if not all(scene.config_free(q) for q in path):
+        return False
 
+    for i in range(len(path) - 1):
         if not scene.edge_free(path[i], path[i + 1]):
             return False
 
@@ -198,12 +193,14 @@ def plot_paths(path, shortened, scene):
 
     plt.scatter(
         START[0], START[1],
-        color="green", s=100, label="Start", zorder=5
+        color="green", s=100,
+        label="Start", zorder=5
     )
 
     plt.scatter(
         GOAL[0], GOAL[1],
-        color="purple", s=100, label="Goal", zorder=5
+        color="purple", s=100,
+        label="Goal", zorder=5
     )
 
     plt.xlim(scene.bounds[0])
@@ -211,87 +208,161 @@ def plot_paths(path, shortened, scene):
 
     plt.xlabel("q1 (radians)")
     plt.ylabel("q2 (radians)")
-    plt.title("Scene A: Original vs. Shortened Path")
+    plt.title("Scene A: Original vs Shortened Path")
 
     plt.legend()
     plt.grid()
     plt.gca().set_aspect("equal")
 
+    plt.tight_layout()
     plt.savefig("q1_shortcut_comparison.png", dpi=300)
-    plt.show()
 
-def plot_rejected_edge(scene):
+
+def find_collision(scene, q_start, q_goal):
+    q_start = np.array(q_start)
+    q_goal = np.array(q_goal)
+
+    length = distance(q_start, q_goal)
+
+    n = max(1, int(np.ceil(length / EDGE_RESOLUTION)))
+
+    configurations = np.linspace(q_start, q_goal, n + 1)
+
+    for q in configurations[1:-1]:
+        if not scene.config_free(q):
+            return q
+
+    return None
+
+
+def plot_obstacles(ax, scene):
+    # Draw the projection of each obstacle box.
+
+    faces = [
+        [0, 1, 3, 2],
+        [4, 5, 7, 6],
+        [0, 1, 5, 4],
+        [2, 3, 7, 6],
+        [0, 2, 6, 4],
+        [1, 3, 7, 5]
+    ]
+
+    for box_id in scene.boxes:
+        position = scene.data.geom_xpos[box_id]
+        size = scene.model.geom_size[box_id]
+        rotation = scene.data.geom_xmat[box_id].reshape(3, 3)
+
+        corners = np.array([
+            [x, y, z]
+            for x in [-size[0], size[0]]
+            for y in [-size[1], size[1]]
+            for z in [-size[2], size[2]]
+        ])
+
+        corners = corners @ rotation.T + position
+
+        for face in faces:
+            polygon = Polygon(
+                corners[face, :2],
+                closed=True,
+                facecolor="gray",
+                edgecolor="black"
+            )
+
+            ax.add_patch(polygon)
+
+
+def plot_collision(scene):
     start = np.array(START)
     goal = np.array(GOAL)
 
-    print("\nRejected Edge Experiment")
+    print("\nRejected Edge Results")
     print("Start free:", scene.config_free(start))
     print("Goal free:", scene.config_free(goal))
-    print("Direct edge valid:", scene.edge_free(start, goal))
+    print("Direct edge free:", scene.edge_free(start, goal))
 
-    n = int(np.ceil(distance(start, goal) / EDGE_RESOLUTION))
-
-    collision = None
-
-    for q in np.linspace(start, goal, n + 1):
-        if not scene.config_free(q):
-            collision = q
-            break
+    collision = find_collision(scene, start, goal)
 
     if collision is None:
         print("No intermediate collision found.")
         return
 
     print("Colliding configuration:", collision)
+    print("Configuration free:", scene.config_free(collision))
 
-    points = scene.arm_points(collision)
+    start_points = scene.arm_points(start)
+    goal_points = scene.arm_points(goal)
+    collision_points = scene.arm_points(collision)
 
-    plt.figure(figsize=(8, 8))
+    fig, axes = plt.subplots(1, 2, figsize=(12, 5))
 
-    ax = plt.gca()
-
-    # Plot obstacles
-    for box_id in scene.boxes:
-        center = scene.data.geom_xpos[box_id]
-        size = scene.model.geom_size[box_id]
-
-        box = Rectangle(
-            (center[0] - size[0], center[1] - size[1]),
-            2 * size[0],
-            2 * size[1],
-            color="red",
-            alpha=0.4
-        )
-
-        ax.add_patch(box)
-
-    # Plot robot arm
-    plt.plot(
-        points[:, 0],
-        points[:, 1],
-        "bo-",
-        linewidth=4,
-        markersize=8,
-        label="Robot Arm"
+    # Rejected edge in configuration space
+    axes[0].plot(
+        [start[0], goal[0]],
+        [start[1], goal[1]],
+        "r--", label="Rejected Edge"
     )
 
-    plt.xlabel("X (meters)")
-    plt.ylabel("Y (meters)")
-    plt.title("Intermediate Collision Along Direct Edge")
+    axes[0].scatter(
+        start[0], start[1],
+        color="green", label="Start"
+    )
 
-    plt.legend()
-    plt.grid()
-    plt.axis("equal")
+    axes[0].scatter(
+        goal[0], goal[1],
+        color="blue", label="Goal"
+    )
 
+    axes[0].scatter(
+        collision[0], collision[1],
+        color="red", marker="x", s=100,
+        label="Collision"
+    )
+
+    axes[0].set_xlim(scene.bounds[0])
+    axes[0].set_ylim(scene.bounds[1])
+    axes[0].set_xlabel("q1 (radians)")
+    axes[0].set_ylabel("q2 (radians)")
+    axes[0].set_title("Rejected Edge in Configuration Space")
+    axes[0].set_aspect("equal")
+    axes[0].legend()
+    axes[0].grid()
+
+    # Arm configurations in physical workspace
+    plot_obstacles(axes[1], scene)
+
+    axes[1].plot(
+        start_points[:, 0], start_points[:, 1],
+        "go-", label="Start Pose", linewidth=3
+    )
+
+    axes[1].plot(
+        goal_points[:, 0], goal_points[:, 1],
+        "bo-", label="Goal Pose", linewidth=3
+    )
+
+    axes[1].plot(
+        collision_points[:, 0], collision_points[:, 1],
+        "ro-", label="Colliding Pose", linewidth=3
+    )
+
+    axes[1].set_xlabel("x (m)")
+    axes[1].set_ylabel("y (m)")
+    axes[1].set_title("Intermediate Arm Collision")
+    axes[1].set_aspect("equal")
+    axes[1].autoscale()
+    axes[1].legend()
+    axes[1].grid()
+
+    plt.tight_layout()
     plt.savefig("q1_rejected_edge.png", dpi=300)
-    plt.show()
 
 
 def main():
+    selected_path = None
 
-    # Compare Scene A and Scene B
+    # Run all six experiments.
     for scene_name in ["A", "B"]:
-
         for seed in [0, 1, 2]:
 
             scene = ArmScene(scene_name)
@@ -299,11 +370,13 @@ def main():
 
             path, samples = rrt_connect(scene, randomGenerator)
 
+            search_checks = scene.edge_checks
+
             print("\nScene:", scene_name)
             print("Seed:", seed)
             print("Success:", path is not None)
             print("Outer samples:", samples)
-            print("Edge checks:", scene.edge_checks)
+            print("Edge checks:", search_checks)
 
             if path is not None:
                 print("Number of nodes:", len(path))
@@ -311,37 +384,31 @@ def main():
             else:
                 print("Raw path length: N/A")
 
-    # Shortcut experiment
+            if scene_name == "A" and seed == 0:
+                selected_path = path
+
+    # Shortcut the successful Scene A, seed 0 path.
     scene = ArmScene("A")
-    randomGenerator = np.random.default_rng(0)
 
-    path, samples = rrt_connect(scene, randomGenerator)
-
-    if path is not None:
-
-        shortened = shortcut_path(path, scene)
+    if selected_path is not None:
+        shortened = shortcut_path(selected_path, scene)
 
         print("\nShortcut Results")
-        print("Original nodes:", len(path))
+        print("Original nodes:", len(selected_path))
         print("Shortened nodes:", len(shortened))
-        print("Original length:", path_length(path))
+
+        print("Original length:", path_length(selected_path))
         print("Shortened length:", path_length(shortened))
-        print("Original valid:", validate_path(path, scene))
+
+        print("Original valid:", validate_path(selected_path, scene))
         print("Shortened valid:", validate_path(shortened, scene))
 
-        plot_paths(path, shortened, scene)
+        plot_paths(selected_path, shortened, scene)
 
-    else:
-        print("No path found for shortcut experiment.")
+    # Demonstrate a rejected edge.
+    plot_collision(scene)
 
-    scene = ArmScene("A")
-
-    print("\nRejected Edge Experiment")
-    print("Start free:", scene.edge_free(START, START))
-    print("Goal free:", scene.edge_free(GOAL, GOAL))
-    print("Direct edge valid:", scene.edge_free(START, GOAL))
-    scene = ArmScene("A")
-    plot_rejected_edge(scene)
+    plt.show()
 
 
 if __name__ == "__main__":
