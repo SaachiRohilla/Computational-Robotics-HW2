@@ -1,0 +1,27 @@
+[
+  {
+    "method": "Dead Reckoning",
+    "position_rmse": 0.1609661841329415,
+    "heading_rmse": 0.10846486410828507
+  },
+  {
+    "method": "EKF",
+    "position_rmse": 0.08330105663970312,
+    "heading_rmse": 0.018012100791954755
+  },
+  {
+    "method": "PF Seed 0",
+    "position_rmse": 0.10230241210684973,
+    "heading_rmse": 0.019711498651344857
+  },
+  {
+    "method": "PF Seed 1",
+    "position_rmse": 0.07228696448256401,
+    "heading_rmse": 0.017277373814615752
+  },
+  {
+    "method": "PF Seed 2",
+    "position_rmse": 0.1063091752226776,
+    "heading_rmse": 0.020605631506915825
+  }
+]
